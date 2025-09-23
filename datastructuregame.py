@@ -16,10 +16,12 @@ subtitle_font = pygame.font.SysFont("Arial", 32, bold=True)
 menu_font = pygame.font.SysFont("Arial", 28)
 small_font = pygame.font.SysFont("Arial", 20)
 tiny_font = pygame.font.SysFont("Arial", 16)
+code_font = pygame.font.SysFont("Consolas", 22)
+
 
 # Colors
 WHITE = (255, 255, 255)
-BLACK = (0, 0, 0)                       
+BLACK = (0, 0, 0)
 DARK_BROWN = (101, 67, 33)
 BROWN = (139, 69, 19)
 DARK_BLUE = (25, 35, 75)
@@ -33,7 +35,7 @@ GRAY = (100, 100, 100)
 LIGHT_GRAY = (220, 220, 220)
 SKY_BLUE = (135, 206, 235)
 BEIGE_BG = [(245, 245, 220), (220, 210, 200)]
-BLUE = (0,0,255)   # 🔥 add this
+BLUE = (0, 0, 255)
 
 # Game states
 STATE_TITLE = "title"
@@ -53,13 +55,14 @@ completion = {"stack": 0, "queue": 0, "linkedlist": 0, "bst": 0}
 message = ""
 message_timer = 0
 
-# Levels tracking
-level_unlocked = {"stack": 1, "queue": 1, "linkedlist": 1, "bst": 1}
+# Levels tracking (1..3)
+ds_levels = {"stack": 1, "queue": 1, "linkedlist": 1, "bst": 1}
+
 current_level = 1
 
-# Challenge system (new)
-challenge = None          # current challenge dict
-challenge_progress = {}   # progress counters for active challenge
+# Challenge system
+challenge = None
+challenge_progress = {}
 challenge_active = False
 
 # Overview text
@@ -73,7 +76,7 @@ overview_text = [
     "Have fun while learning and competing!"
 ]
 
-# Tutorial slides (unchanged)
+# Tutorial slides
 tutorial_slides = {
     "stack":[
         [
@@ -175,7 +178,7 @@ queue, queue_size = [], 6
 linked_list = []
 bst = []
 
-# Progress tracking (unchanged)
+# Progress tracking
 stack_progress = {"pushes":0,"pops":0}
 queue_progress = {"enqueues":0,"dequeues":0}
 ll_progress = {"adds":0,"deletes":0}
@@ -191,6 +194,7 @@ stars=[]
 for _ in range(100):
     stars.append([random.randint(0,WIDTH),random.randint(0,HEIGHT),random.randint(1,3)])
 
+# ---------------- Drawing Helpers ----------------
 def draw_stars():
     for star in stars:
         star[1]+=0.5
@@ -225,6 +229,25 @@ def draw_completion_badges():
         screen.blit(text,(x-text.get_width()//2,y+20-text.get_height()//2))
         x+=40
 
+def draw_text_wrapped(surface, text, font, color, rect):
+    words = text.split(' ')
+    lines = []
+    current_line = ""
+    for word in words:
+        test_line = current_line + word + " "
+        if font.size(test_line)[0] < rect.width:
+            current_line = test_line
+        else:
+            lines.append(current_line)
+            current_line = word + " "
+    lines.append(current_line)
+
+    y = rect.top
+    for line in lines:
+        line_surface = font.render(line, True, color)
+        surface.blit(line_surface, (rect.centerx - line_surface.get_width() // 2, y))
+        y += font.get_linesize()
+
 # ---------------- Stack Drawing ----------------
 def draw_stack():
     pygame.draw.rect(screen,LIGHT_GRAY,(WIDTH//2-60,220,120,350),0,5)
@@ -256,19 +279,24 @@ def draw_queue():
             text=subtitle_font.render(str(queue[i]),True,WHITE)
             screen.blit(text,(rect.centerx - text.get_width()//2,rect.centery - text.get_height()//2))
         idx_text=tiny_font.render(str(i),True,BLACK)
-        screen.blit(idx_text,(rect.x+90,rect.y+10))
+        screen.blit(idx_text,(rect.x+35,rect.y-20))
+
 
 # ---------------- Linked List Drawing ----------------
 def draw_linkedlist():
     x,y=150,HEIGHT//2
     for i,val in enumerate(linked_list):
         pygame.draw.rect(screen,ORANGE,(x,y,80,40),0,5)
-        pygame.draw.rect(screen,RED,(x,y,80,40),2,5)
+        pygame.draw.rect(screen,DARK_BROWN,(x,y,80,40),2,5)
         text=subtitle_font.render(str(val),True,WHITE)
         screen.blit(text,(x+40-text.get_width()//2,y+20-text.get_height()//2))
-        pygame.draw.polygon(screen,WHITE,[(x+80,y+20),(x+100,y+10),(x+100,y+30)])
+        
+        if i < len(linked_list) - 1:
+            pygame.draw.line(screen, DARK_BROWN, (x + 80, y + 20), (x + 120, y + 20), 3)
+            pygame.draw.polygon(screen,DARK_BROWN,[(x+120,y+20),(x+110,y+15),(x+110,y+25)])
+            
         idx_text=tiny_font.render(str(i),True,BLACK)
-        screen.blit(idx_text,(x+90,y))
+        screen.blit(idx_text,(x+35,y-20))
         x+=120
 
 # ---------------- BST Drawing ----------------
@@ -291,18 +319,9 @@ def draw_bst_tree(tree,x,y,dx,highlight_val=None):
         draw_bst_tree(right,x+dx,y+80,dx//2,highlight_val)
     draw_bst_node(x,y,val,highlight=(val==highlight_val))
 
-# ---------------- Challenge helpers (NEW) ----------------
+# ---------------- Challenge helpers ----------------
 def generate_challenge_for(ds):
-    """
-    Returns a challenge dict for the given ds:
-    { 'type': 'push_count'/'pop_count'/...,
-      'desc': text,
-      'target': number or value,
-      'progress': initial progress dict (keys depend on type)
-    }
-    """
     if ds == "stack":
-        # require X pushes and Y pops in any order (simple)
         push_target = random.randint(3,5)
         pop_target = random.randint(2,4)
         return {
@@ -331,13 +350,12 @@ def generate_challenge_for(ds):
         }
     if ds == "bst":
         inserts = random.randint(3,5)
-        # require also to search for one of the inserted values
         return {
             "type":"bst_insert_search",
             "desc": f"Insert {inserts} nodes (UP). After that, search for one random inserted value (DOWN).",
             "target": {"inserts":inserts,"search_done":1},
             "progress":{"inserts":0,"search_done":0},
-            "inserted_values": []  # to store values that must be searched
+            "inserted_values": []
         }
     return None
 
@@ -348,10 +366,7 @@ def start_challenge(ds):
     challenge_progress = challenge["progress"].copy() if challenge else {}
 
 def check_challenge_complete(ds):
-    """
-    Check current challenge dict if completed. If yes, mark completion and give reward.
-    """
-    global challenge, challenge_active, message, message_timer, score, completion
+    global challenge, challenge_active, message, message_timer, score, completion, ds_levels
     if not challenge:
         return False
     t = challenge["target"]
@@ -372,33 +387,31 @@ def check_challenge_complete(ds):
             completed = True
 
     if completed:
-        # reward and mark
-        message = "Level Complete! ★"
-        message_timer = 180
+        message = "Level 1 Complete! Quiz unlocked (Level 2). ★"
+        message_timer = 240
         score += 10
-        # set completion percent heuristically
-        if ds == "stack": completion["stack"] = min(100, completion["stack"]+33)
-        if ds == "queue": completion["queue"] = min(100, completion["queue"]+33)
-        if ds == "linkedlist": completion["linkedlist"] = min(100, completion["linkedlist"]+33)
-        if ds == "bst": completion["bst"] = min(100, completion["bst"]+33)
-        # stop challenge and auto-generate next when re-entered
+        completion[ds] = min(100, completion.get(ds,0)+50)
+        ds_levels[ds] = 2
         challenge = None
         challenge_active = False
         return True
     return False
 
-# ---------------- Data Structure Handlers (modified to update challenge progress) ----------------
+# ---------------- Data Structure Handlers ----------------
 def handle_stack_input(event):
     global stack, stack_progress, score, message, message_timer, challenge
-    if event.key==pygame.K_UP and len(stack)<stack_size:
-        val=random.randint(10,99)
-        stack.append(val)
-        stack_progress["pushes"]+=1
-        score+=2
-        message=f"Pushed {val} ✓"
-        # update challenge
-        if challenge and challenge["type"]=="stack_pushpop":
-            challenge["progress"]["pushes"] += 1
+    if event.key==pygame.K_UP:
+        if len(stack) < stack_size:
+            val=random.randint(10,99)
+            stack.append(val)
+            stack_progress["pushes"]+=1
+            score+=2
+            message=f"Pushed {val} ✓"
+            if challenge and challenge["type"]=="stack_pushpop":
+                challenge["progress"]["pushes"] += 1
+        else:
+            message = "Stack is Full! ✗"
+            score = max(0, score-1)
     elif event.key==pygame.K_DOWN:
         if stack:
             val=stack.pop()
@@ -406,30 +419,28 @@ def handle_stack_input(event):
             score+=2
             message=f"Popped {val} ✓"
             if challenge and challenge["type"]=="stack_pushpop":
-                # don't allow pops to go negative in progress
                 challenge["progress"]["pops"] += 1
         else:
             message="Stack Empty ✗"
             score=max(0,score-1)
     message_timer=120
-    if stack_progress["pushes"]>=5 and stack_progress["pops"]>=5:
-        completion["stack"]=100
-        message="Stack Mastered! ★"
-        message_timer=180
-    # check challenge
     if challenge:
         check_challenge_complete("stack")
 
 def handle_queue_input(event):
     global queue, queue_progress, score, message, message_timer, challenge
-    if event.key==pygame.K_RIGHT and len(queue)<queue_size:
-        val=random.randint(10,99)
-        queue.append(val)
-        queue_progress["enqueues"]+=1
-        score+=2
-        message=f"Enqueued {val} ✓"
-        if challenge and challenge["type"]=="queue_enqdeq":
-            challenge["progress"]["enqueues"] += 1
+    if event.key==pygame.K_RIGHT:
+        if len(queue) < queue_size:
+            val=random.randint(10,99)
+            queue.append(val)
+            queue_progress["enqueues"]+=1
+            score+=2
+            message=f"Enqueued {val} ✓"
+            if challenge and challenge["type"]=="queue_enqdeq":
+                challenge["progress"]["enqueues"] += 1
+        else:
+            message = "Queue is Full! ✗"
+            score = max(0, score-1)
     elif event.key==pygame.K_LEFT:
         if queue:
             val=queue.pop(0)
@@ -442,11 +453,6 @@ def handle_queue_input(event):
             message="Queue Empty ✗"
             score=max(0,score-1)
     message_timer=120
-    if queue_progress["enqueues"]>=5 and queue_progress["dequeues"]>=5:
-        completion["queue"]=100
-        message="Queue Mastered! ★"
-        message_timer=180
-    # check challenge
     if challenge:
         check_challenge_complete("queue")
 
@@ -472,18 +478,13 @@ def handle_linkedlist_input(event):
             message="List Empty ✗"
             score=max(0,score-1)
     message_timer=120
-    if ll_progress["adds"]>=5 and ll_progress["deletes"]>=5:
-        completion["linkedlist"]=100
-        message="Linked List Mastered! ★"
-        message_timer=180
-    # check challenge
     if challenge:
         check_challenge_complete("linkedlist")
 
 def bst_insert(tree,val):
     if not tree: return [val,None,None]
     if val<tree[0]: tree[1]=bst_insert(tree[1],val)
-    else: tree[2]=bst_insert(tree[2],val)
+    elif val>tree[0]: tree[2]=bst_insert(tree[2],val)
     return tree
 
 def bst_search(tree,val):
@@ -501,15 +502,12 @@ def handle_bst_input(event):
         score+=2
         message=f"Inserted {val} ✓"
         last_bst_search_val=None
-        # if there's an active bst challenge, record inserted values
         if challenge and challenge["type"]=="bst_insert_search":
             challenge.setdefault("inserted_values",[]).append(val)
             challenge["progress"]["inserts"] += 1
     elif event.key==pygame.K_DOWN:
         if bst:
-            # pick a random number to search (for challenge we search a random inserted value 50% of time else a random)
             if challenge and challenge["type"]=="bst_insert_search" and challenge.get("inserted_values"):
-                # 60% chance to search for one of the inserted values to satisfy challenge
                 if random.random() < 0.6:
                     val = random.choice(challenge["inserted_values"])
                 else:
@@ -523,7 +521,6 @@ def handle_bst_input(event):
             last_bst_search_val=val
             last_bst_search_found=found
             if challenge and challenge["type"]=="bst_insert_search":
-                # if we searched for one of the inserted values and found it, mark search_done
                 if found and val in challenge.get("inserted_values",[]):
                     challenge["progress"]["search_done"] = min(challenge["progress"].get("search_done",0)+1, challenge["target"].get("search_done",1))
         else:
@@ -531,13 +528,88 @@ def handle_bst_input(event):
             score=max(0,score-1)
             last_bst_search_val=None
     message_timer=120
-    if bst_progress["inserts"]>=5 and bst_progress["searches"]>=5:
-        completion["bst"]=100
-        message="BST Mastered! ★"
-        message_timer=180
-    # check challenge
     if challenge:
         check_challenge_complete("bst")
+
+# 🔥 ADDED: 3 new questions for each data structure
+quiz_bank = {
+    "stack": [
+        {"q": "Stack follows which order?", "opts": ["FIFO", "LIFO", "Random", "Priority"], "a": 1},
+        {"q": "Which operation adds an element to a stack?", "opts": ["Pop", "Push", "Enqueue", "Dequeue"], "a": 1},
+        {"q": "What is the term for trying to pop from an empty stack?", "opts": ["Overflow", "Underflow", "Full Error", "Corruption"], "a": 1},
+        {"q": "The 'peek' or 'top' operation on a stack has a time complexity of:", "opts": ["O(1)", "O(n)", "O(log n)", "O(n^2)"], "a": 0},
+        {"q": "A real-world example of a stack is:", "opts": ["A printer queue", "Browser history (Back button)", "A line at a ticket counter", "A movie playlist"], "a": 1},
+        {"q": "Pushing an element onto a full stack (with a fixed size) causes:", "opts": ["Underflow", "A crash", "Overflow", "Nothing"], "a": 2},
+        {"q": "Which data structure is best for reversing a word?", "opts": ["Queue", "Stack", "Linked List", "BST"], "a": 1},
+        {"q": "Function calls in a program are managed using a:", "opts": ["Call Queue", "Call Heap", "Call Stack", "Call Tree"], "a": 2},
+    ],
+    "queue": [
+        {"q": "Queue follows which order?", "opts": ["LIFO", "FIFO", "Priority", "None"], "a": 1},
+        {"q": "What operation adds an element to the rear of a queue?", "opts": ["Removes front", "Enqueue", "Sorts", "Searches"], "a": 1},
+        {"q": "Which algorithm heavily uses a queue?", "opts": ["Depth-First Search (DFS)", "Breadth-First Search (BFS)", "Binary Search", "Merge Sort"], "a": 1},
+        {"q": "A circular queue helps to:", "opts": ["Increase time complexity", "Optimize space usage", "Remove all elements", "Sort elements"], "a": 1},
+        {"q": "A data structure where elements can be added/removed from either end is a:", "opts": ["Stack", "Priority Queue", "Deque", "Standard Queue"], "a": 2},
+        {"q": "In a priority queue, which element is dequeued first?", "opts": ["The newest", "The oldest", "The smallest", "The highest priority"], "a": 3},
+        {"q": "CPU task scheduling is often managed by a:", "opts": ["Stack", "Queue", "Graph", "Hash Table"], "a": 1},
+        {"q": "The time complexity to enqueue an element is typically:", "opts": ["O(n)", "O(log n)", "O(1)", "O(n^2)"], "a": 2},
+    ],
+    "linkedlist": [
+        {"q": "A Linked List node contains data and a...", "opts": ["Key", "Pointer/Link", "Value only", "Index only"], "a": 1},
+        {"q": "What is the time complexity to insert a new node at the head of a list?", "opts": ["O(1)", "O(n)", "O(log n)", "O(n^2)"], "a": 0},
+        {"q": "A linked list where nodes have pointers to the next and previous nodes is called:", "opts": ["Singly", "Doubly", "Circular", "Header"], "a": 1},
+        {"q": "The main advantage of a linked list over an array is:", "opts": ["Faster element access", "Dynamic size", "Contiguous memory", "Simpler to implement"], "a": 1},
+        {"q": "What is a major disadvantage of linked lists?", "opts": ["Slow insertion", "Slow deletion", "Slow random access (indexing)", "Fixed size"], "a": 2},
+        {"q": "Detecting a cycle in a linked list can be solved with which algorithm?", "opts": ["Binary Search", "Floyd's Tortoise and Hare", "Dijkstra's Algorithm", "BFS"], "a": 1},
+        {"q": "The last node in a singly linked list points to:", "opts": ["The head node", "Itself", "NULL / None", "The second node"], "a": 2},
+        {"q": "To find the middle element of a linked list in one pass, you can use:", "opts": ["A single fast pointer", "Two pointers (slow and fast)", "A hash map", "Recursion only"], "a": 1},
+    ],
+    "bst": [
+        {"q": "The BST property is:", "opts": ["Left > Parent > Right", "Left < Parent < Right", "No order", "Nodes are balanced"], "a": 1},
+        {"q": "Which traversal of a BST gives the elements in sorted order?", "opts": ["Pre-order", "Post-order", "In-order", "Level-order"], "a": 2},
+        {"q": "A completely unbalanced BST (e.g., inserting 1,2,3,4,5) resembles a:", "opts": ["Queue", "Linked List", "Heap", "Balanced Tree"], "a": 1},
+        {"q": "Balanced BSTs (like AVL trees) ensure:", "opts": ["Faster worst-case operations", "More memory usage", "Slower search", "A perfect shape"], "a": 0},
+        {"q": "Deleting a node with two children requires finding its:", "opts": ["In-order successor or predecessor", "Parent node only", "Root node", "Sibling node"], "a": 0},
+        {"q": "The height of a balanced BST with 'n' nodes is:", "opts": ["O(n)", "O(1)", "O(log n)", "O(n log n)"], "a": 2},
+        {"q": "Which traversal visits the root node last?", "opts": ["In-order", "Pre-order", "Post-order", "Level-order"], "a": 2},
+        {"q": "A BST is not suitable for data that is:", "opts": ["Random", "Already sorted", "Numerical", "Frequently updated"], "a": 1},
+    ]
+}
+
+statement_problems = {
+    "stack": {
+        "title": "Stack Problem: Balanced Parentheses",
+        "desc": "Check if a string of parentheses '()[]{}' is balanced. For example, '()[]{}' is balanced, but the string '([)]' is not.",
+        "hint": "Hint: Push opening brackets onto a stack. When you find a closing bracket, check if the stack top matches. If it does, pop. If not, or if the stack is empty, the string is unbalanced."
+    },
+    "queue": {
+        "title": "Queue Problem: First Non-Repeating Character",
+        "desc": "Find the first non-repeating character in a stream of characters. For the input stream 'aabcbc', the first non-repeating character is 'b'.",
+        "hint": "Hint: Use a queue to store characters and a frequency map. Dequeue from the front until a character with a frequency of 1 is found."
+    },
+    "linkedlist": {
+        "title": "Linked List Problem: Reverse a Linked List",
+        "desc": "Given the head of a singly linked list, reverse the list and return the new head. For example, a list 1->2->3 should become 3->2->1 after reversal.",
+        "hint": "Hint: Iterate through the list, changing each node's 'next' pointer to point to its previous node. You will need to keep track of the previous, current, and next nodes."
+    },
+    "bst": {
+        "title": "BST Problem: Validate a Binary Search Tree",
+        "desc": "Determine if a given binary tree is a valid Binary Search Tree (BST). A valid BST has the property: left_child < parent < right_child for all nodes.",
+        "hint": "Hint: Perform a recursive check. For each node, verify if its value is within a valid minimum and maximum range, and update this range for its children."
+    }
+}
+
+# quiz runtime state
+quiz_active = False
+quiz_questions = []
+quiz_index = 0
+quiz_selected = 0
+quiz_correct = 0
+current_quiz_ds = None
+
+# problem runtime state
+problem_active = False
+problem_solved = False
+current_problem_ds = None
 
 # ---------------- Main Loop ----------------
 running=True
@@ -548,10 +620,12 @@ while running:
         if event.type==pygame.QUIT:
             running=False
         elif event.type==pygame.KEYDOWN:
+            # --- navigation between core screens ---
             if state==STATE_TITLE and event.key==pygame.K_RETURN:
                 state=STATE_OVERVIEW
             elif state==STATE_OVERVIEW and event.key==pygame.K_RETURN:
                 state=STATE_MENU
+
             elif state==STATE_MENU:
                 if event.key==pygame.K_DOWN:
                     selected_option=(selected_option+1)%len(options)
@@ -562,154 +636,195 @@ while running:
                     if choice=="Reset Progress":
                         score=0
                         completion={"stack":0,"queue":0,"linkedlist":0,"bst":0}
-                        stack.clear()
-                        queue.clear()
-                        linked_list.clear()
-                        bst.clear()
-                        stack_progress={"pushes":0,"pops":0}
-                        queue_progress={"enqueues":0,"dequeues":0}
-                        ll_progress={"adds":0,"deletes":0}
-                        bst_progress={"inserts":0,"searches":0}
+                        stack.clear(); queue.clear(); linked_list.clear(); bst.clear()
+                        ds_levels = {k:1 for k in ds_levels}
+                        quiz_active=False; problem_active=False
                         message="Progress Reset!"
                         message_timer=180
                     else:
                         ds_name=choice.lower().replace(" ","")
-                        # Fix: map Binary Search Tree to "bst"
-                        if ds_name=="binarysearchtree":
-                            ds_name="bst"
+                        if ds_name=="binarysearchtree": ds_name="bst"
                         slide_index=0
                         state=STATE_TUTORIAL
+                        quiz_active=False; problem_active=False
+                        current_quiz_ds=None; current_problem_ds=None
+
             elif state==STATE_TUTORIAL:
                 if event.key==pygame.K_RETURN:
                     slide_index+=1
                     if slide_index>=len(tutorial_slides[ds_name]):
                         current_level=1
-                        # When entering the DS proper, start a challenge for it
                         start_challenge(ds_name)
                         state=ds_name
-            elif state==STATE_STACK:
-                handle_stack_input(event)
-            elif state==STATE_QUEUE:
-                handle_queue_input(event)
-            elif state==STATE_LINKEDLIST:
-                handle_linkedlist_input(event)
-            elif state==STATE_BST:
-                handle_bst_input(event)
-            if event.key==pygame.K_ESCAPE:
-                state=STATE_MENU
+                        if ds_levels.get(ds_name,1) < 1: ds_levels[ds_name] = 1
+                        quiz_active=False; problem_active=False
+                        current_quiz_ds=None; current_problem_ds=None
+                elif event.key==pygame.K_ESCAPE:
+                    state = STATE_MENU
 
-    # --- Drawing ---
-    draw_gradient_background()
+            # --- if we're in a data-structure screen, behavior depends on level ---
+            elif state in [STATE_STACK, STATE_QUEUE, STATE_LINKEDLIST, STATE_BST]:
+                ds = state
+                if event.key == pygame.K_ESCAPE:
+                    state = STATE_MENU
+                    continue
+                
+                level = ds_levels.get(ds,1)
+
+                if level == 2: # --- QUIZ MODE ---
+                    if not quiz_active or current_quiz_ds != ds:
+                        qpool = quiz_bank.get(ds,[])[:]
+                        random.shuffle(qpool)
+                        # 🔥 UPDATED: Quiz is now 5 questions long
+                        quiz_questions = qpool[:5] 
+                        quiz_index = 0; quiz_selected = 0; quiz_correct = 0
+                        quiz_active = True
+                        current_quiz_ds = ds
+                        message = "Quiz started! Use UP/DOWN and ENTER."
+                        message_timer = 180
+                    
+                    if quiz_active and event.key==pygame.K_UP:
+                        quiz_selected = (quiz_selected-1) % len(quiz_questions[quiz_index]["opts"])
+                    elif quiz_active and event.key==pygame.K_DOWN:
+                        quiz_selected = (quiz_selected+1) % len(quiz_questions[quiz_index]["opts"])
+                    elif quiz_active and event.key==pygame.K_RETURN:
+                        correct_idx = quiz_questions[quiz_index]["a"]
+                        if quiz_selected == correct_idx:
+                            quiz_correct += 1
+                            message = "Correct!"
+                            score += 5
+                        else:
+                            message = f"Wrong! Ans: {quiz_questions[quiz_index]['opts'][correct_idx]}"
+                            score = max(0, score - 2)
+                        message_timer = 120
+                        quiz_index += 1
+                        quiz_selected = 0
+                        if quiz_index >= len(quiz_questions):
+                            quiz_active = False
+                            # 🔥 UPDATED: Pass threshold is now 3 out of 5
+                            if quiz_correct >= 3: 
+                                ds_levels[ds] = 3
+                                problem_active = True
+                                current_problem_ds = ds
+                                message = "Quiz Passed! Level 3 unlocked."
+                            else:
+                                message = f"Quiz Failed ({quiz_correct}/5). Try again."
+                            message_timer = 240
+                
+                elif level == 3: # --- PROBLEM MODE ---
+                    if not problem_active or current_problem_ds != ds:
+                        problem_active = True
+                        current_problem_ds = ds
+                        problem_solved = False
+                        message = "Level 3: This is a conceptual challenge."
+                        message_timer = 300
+                    
+                    if event.key==pygame.K_c:
+                        problem_solved = True
+                        score += 15
+                        completion[ds] = 100
+                        message = "Problem mastered! Congratulations! ★"
+                        message_timer = 240
+                        problem_active = False 
+                
+                else: # --- LEVEL 1 GAMEPLAY ---
+                    handler_map = {
+                        "stack": handle_stack_input,
+                        "queue": handle_queue_input,
+                        "linkedlist": handle_linkedlist_input,
+                        "bst": handle_bst_input
+                    }
+                    handler_map[ds](event)
+
+    # ---------------- Drawing Logic ----------------
+    screen.fill(DARK_BLUE)
     draw_stars()
+    
+    if state == STATE_TITLE:
+        draw_text_center("Data Structure Master", title_font, YELLOW, HEIGHT//2 - 100)
+        draw_text_center("Press ENTER to Begin", menu_font, WHITE, HEIGHT//2 + 50)
+    
+    elif state == STATE_OVERVIEW:
+        draw_gradient_background()
+        draw_text_center("Game Overview", title_font, DARK_BROWN, 80)
+        for i, line in enumerate(overview_text):
+            draw_text_center(line, menu_font, BLACK, 200 + i * 50)
+        draw_text_center("Press ENTER to Continue", small_font, DARK_BROWN, HEIGHT - 80)
 
-    if state==STATE_TITLE:
-        draw_text_center("🌟 Data Structure Master 🌟",title_font,SKY_BLUE,200)
-        draw_text_center("Interactive Learning Game",subtitle_font,WHITE,280)
-        draw_text_center("Press ENTER to Start",subtitle_font,GREEN,400)
+    elif state == STATE_MENU:
+        draw_gradient_background()
+        draw_text_center("Main Menu", title_font, DARK_BROWN, 100)
+        for i, option in enumerate(options):
+            color = ORANGE if i == selected_option else BLACK
+            draw_text_center(option, subtitle_font, color, 250 + i * 60)
+        draw_score()
+        draw_completion_badges()
 
-    elif state==STATE_OVERVIEW:
-        draw_text_center("Game Overview",title_font,BROWN,80)
-        y=160
-        for line in overview_text:
-            draw_text_center(line,menu_font,BLACK,y)
-            y+=50
-        draw_text_center("Press ENTER to Continue",subtitle_font,BLUE,600)
+    elif state == STATE_TUTORIAL:
+        draw_gradient_background()
+        draw_text_center(f"{ds_name.upper()} Tutorial - Slide {slide_index+1}", subtitle_font, DARK_BROWN, 50)
+        current_slide = tutorial_slides[ds_name][slide_index]
+        for i, line in enumerate(current_slide):
+            draw_text_center(line, menu_font, BLACK, 200 + i * 50)
+        draw_text_center("Press ENTER for next slide, ESC for menu", small_font, DARK_BROWN, HEIGHT - 80)
 
-    elif state==STATE_MENU:
-        draw_text_center("Choose a Data Structure",title_font,DARK_BROWN,80)
-        y=180
-        for i,opt in enumerate(options):
-            color=GREEN if i==selected_option else BLACK
-            draw_text_center(opt,menu_font,color,y)
-            y+=50
+    elif state in [STATE_STACK, STATE_QUEUE, STATE_LINKEDLIST, STATE_BST]:
+        draw_gradient_background()
+        draw_text_center(state.upper(), title_font, DARK_BROWN, 40)
+        level = ds_levels.get(state, 1)
 
-    elif state==STATE_TUTORIAL:
-        slide=tutorial_slides[ds_name][slide_index]
-        draw_text_center(f"{ds_name.upper()} Tutorial",title_font,DARK_BROWN,60)
-        y=180
-        for line in slide:
-            draw_text_center(line,menu_font,BLACK,y)
-            y+=50
-        draw_text_center("Press ENTER to continue",small_font,GRAY,600)
+        # 🔥 FIXED: Only draw the DS visualization on Level 1
+        if level == 1:
+            if state == STATE_STACK: draw_stack()
+            elif state == STATE_QUEUE: draw_queue()
+            elif state == STATE_LINKEDLIST: draw_linkedlist()
+            elif state == STATE_BST: draw_bst_tree(bst, WIDTH//2, 200, 200, last_bst_search_val if last_bst_search_found else None)
+        
+        level_text = small_font.render(f"Level: {level}", True, DARK_BROWN)
+        screen.blit(level_text, (20, HEIGHT - 40))
+        
+        if level == 1:
+            if challenge:
+                challenge_surf = small_font.render(f"Challenge: {challenge['desc']}", True, DARK_BROWN)
+                screen.blit(challenge_surf, (WIDTH//2 - challenge_surf.get_width()//2, 120))
+        elif level == 2 and quiz_active:
+            q = quiz_questions[quiz_index]
+            draw_text_center(f"Q{quiz_index+1}: {q['q']}", subtitle_font, DARK_BROWN, 150)
+            for i, opt in enumerate(q["opts"]):
+                color = ORANGE if i == quiz_selected else BLACK
+                opt_surf = menu_font.render(f"{i+1}. {opt}", True, color)
+                screen.blit(opt_surf, (WIDTH//2 - 200, 250 + i * 50))
+        elif level == 3:
+            prob = statement_problems[state]
+            draw_text_center(prob['title'], subtitle_font, DARK_BROWN, 150)
+            
+            # 🔥 ADDED: Clearer instructions for Level 3
+            draw_text_center("Understand the problem and its solution. Press 'C' when you've mastered it.", small_font, DARK_BROWN, 200)
 
-    elif state==STATE_STACK:
-        draw_text_center("Stack Operations",title_font,DARK_BROWN,60)
-        draw_stack()
-        instr=["UP Arrow: Push","DOWN Arrow: Pop","ESC: Menu"]
-        for i,line in enumerate(instr):
-            text=small_font.render(line,True,BLACK)
-            screen.blit(text,(50,550+i*30))
-        # challenge display
-        if challenge_active and challenge:
-            draw_text_center("Challenge:",small_font,BROWN,120)
-            draw_text_center(challenge["desc"],menu_font,BLACK,150)
-            # show progress
-            prog = challenge["progress"]
-            tgt = challenge["target"]
-            ptext = f"Progress - Pushes: {prog.get('pushes',0)}/{tgt.get('pushes',0)}  Pops: {prog.get('pops',0)}/{tgt.get('pops',0)}"
-            draw_text_center(ptext,tiny_font,BLACK,520)
-
-    elif state==STATE_QUEUE:
-        draw_text_center("Queue Operations",title_font,DARK_BROWN,60)
-        draw_queue()
-        instr=["RIGHT Arrow: Enqueue","LEFT Arrow: Dequeue","ESC: Menu"]
-        for i,line in enumerate(instr):
-            text=small_font.render(line,True,BLACK)
-            screen.blit(text,(50,550+i*30))
-        # challenge display
-        if challenge_active and challenge:
-            draw_text_center("Challenge:",small_font,BROWN,120)
-            draw_text_center(challenge["desc"],menu_font,BLACK,150)
-            prog = challenge["progress"]
-            tgt = challenge["target"]
-            ptext = f"Progress - Enq: {prog.get('enqueues',0)}/{tgt.get('enqueues',0)}  Deq: {prog.get('dequeues',0)}/{tgt.get('dequeues',0)}"
-            draw_text_center(ptext,tiny_font,BLACK,520)
-
-    elif state==STATE_LINKEDLIST:
-        draw_text_center("Linked List Operations",title_font,DARK_BROWN,60)
-        draw_linkedlist()
-        instr=["+ : Add Node","- : Delete Node","ESC: Menu"]
-        for i,line in enumerate(instr):
-            text=small_font.render(line,True,BLACK)
-            screen.blit(text,(50,550+i*30))
-        # challenge display
-        if challenge_active and challenge:
-            draw_text_center("Challenge:",small_font,BROWN,120)
-            draw_text_center(challenge["desc"],menu_font,BLACK,150)
-            prog = challenge["progress"]
-            tgt = challenge["target"]
-            ptext = f"Progress - Adds: {prog.get('adds',0)}/{tgt.get('adds',0)}  Deletes: {prog.get('deletes',0)}/{tgt.get('deletes',0)}"
-            draw_text_center(ptext,tiny_font,BLACK,520)
-
-    elif state==STATE_BST:
-        draw_text_center("Binary Search Tree Operations",title_font,DARK_BROWN,60)
-        if bst:
-            draw_bst_tree(bst,WIDTH//2,180,200,last_bst_search_val if last_bst_search_found else None)
-        else:
-            draw_text_center("Tree is empty",subtitle_font,GRAY,250)
-        instr=["UP Arrow: Insert","DOWN Arrow: Search Random","ESC: Menu"]
-        for i,line in enumerate(instr):
-            text=small_font.render(line,True,BLACK)
-            screen.blit(text,(50,550+i*30))
-        # challenge display
-        if challenge_active and challenge:
-            draw_text_center("Challenge:",small_font,BROWN,120)
-            draw_text_center(challenge["desc"],menu_font,BLACK,150)
-            prog = challenge["progress"]
-            tgt = challenge["target"]
-            # For bst, show inserted count and whether search_done is done
-            ptext = f"Progress - Inserts: {prog.get('inserts',0)}/{tgt.get('inserts',0)}  SearchDone: {prog.get('search_done',0)}/{tgt.get('search_done',0)}"
-            draw_text_center(ptext,tiny_font,BLACK,520)
-
-    draw_score()
-    draw_completion_badges()
-    if message and message_timer>0:
-        surf=subtitle_font.render(message,True,BLACK)
-        screen.blit(surf,(WIDTH//2 - surf.get_width()//2,HEIGHT-60))
-        message_timer-=1
+            desc_rect = pygame.Rect(100, 250, WIDTH - 200, 150)
+            draw_text_wrapped(screen, prob['desc'], code_font, BLACK, desc_rect)
+            
+            hint_rect = pygame.Rect(100, 420, WIDTH - 200, 150)
+            draw_text_wrapped(screen, prob['hint'], small_font, GRAY, hint_rect)
+        
+        draw_score()
+        draw_completion_badges()
+        
+    if message_timer > 0:
+        message_timer -= 1
+        color = GREEN if "✓" in message or "★" in message else RED if "✗" in message else WHITE
+        bg_color = (50,50,50,200)
+        msg_surf = subtitle_font.render(message, True, color)
+        bg_rect = pygame.Rect(0,0, msg_surf.get_width() + 40, msg_surf.get_height() + 20)
+        bg_rect.center = (WIDTH // 2, HEIGHT - 50)
+        
+        temp_surface = pygame.Surface(bg_rect.size, pygame.SRCALPHA)
+        pygame.draw.rect(temp_surface, bg_color, temp_surface.get_rect(), border_radius=10)
+        screen.blit(temp_surface, bg_rect.topleft)
+        screen.blit(msg_surf, (bg_rect.centerx - msg_surf.get_width()//2, bg_rect.centery - msg_surf.get_height()//2))
 
     pygame.display.flip()
-    clock.tick(30)
+    clock.tick(60)
 
 pygame.quit()
 sys.exit()
